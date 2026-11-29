@@ -1,6 +1,7 @@
 package com.cesarcosmico.framesort.command;
 
 import com.cesarcosmico.framesort.config.CommandsConfig;
+import com.cesarcosmico.framesort.text.Messages;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -15,7 +16,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Builds the Brigadier roots from the features and their paths in {@code commands.yml}. Paths that share words
@@ -27,10 +30,15 @@ public final class CommandTree {
         private final String name;
         private final Map<String, Node> children = new LinkedHashMap<>();
         private @Nullable CommandFeature feature;
-        private Predicate<CommandSourceStack> usable = source -> false;
+        private BooleanSupplier available = () -> false;
+        private Predicate<CommandSourceStack> permitted = source -> false;
 
         private Node(String name) {
             this.name = name;
+        }
+
+        private boolean usable(CommandSourceStack source) {
+            return available.getAsBoolean() && permitted.test(source);
         }
     }
 
@@ -42,7 +50,8 @@ public final class CommandTree {
      * reload can make it true, and until then nobody sees or runs it.
      */
     public static List<LiteralCommandNode<CommandSourceStack>> build(List<CommandFeature> features,
-                                                                     CommandsConfig config) {
+                                                                     CommandsConfig config,
+                                                                     Supplier<Messages> messages) {
         Map<String, Node> roots = new LinkedHashMap<>();
         for (CommandFeature feature : features) {
             CommandsConfig.Feature spec = config.feature(feature.id());
@@ -57,43 +66,52 @@ public final class CommandTree {
                 node.feature = feature;
                 String id = feature.id();
                 String permission = spec.permission();
-                node.usable = source -> config.available(id) && allowed(source, permission);
+                node.available = () -> config.available(id);
+                node.permitted = source -> allowed(source, permission);
             }
         }
         List<LiteralCommandNode<CommandSourceStack>> built = new ArrayList<>();
         for (Node root : roots.values()) {
-            built.add(literal(root, "/" + root.name).build());
+            built.add(literal(root, "/" + root.name, messages).build());
         }
         return built;
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> literal(Node node, String path) {
+    private static LiteralArgumentBuilder<CommandSourceStack> literal(Node node, String path,
+                                                                      Supplier<Messages> messages) {
         LiteralArgumentBuilder<CommandSourceStack> builder = Commands.literal(node.name);
         List<Predicate<CommandSourceStack>> below = new ArrayList<>();
         collectUsable(node, below);
         builder.requires(source -> below.stream().anyMatch(usable -> usable.test(source)));
         if (node.feature != null) {
-            attach(builder, node.feature, node.usable, path);
+            attach(builder, node.feature, node, path, messages);
         }
         for (Node child : node.children.values()) {
-            builder.then(literal(child, path + " " + child.name));
+            builder.then(literal(child, path + " " + child.name, messages));
         }
         return builder;
     }
 
     // A literal is visible to anyone allowed below it, so the feature's own command and arguments check it again.
-    private static void attach(LiteralArgumentBuilder<CommandSourceStack> builder, CommandFeature feature,
-                               Predicate<CommandSourceStack> allowed, String path) {
+    private static void attach(LiteralArgumentBuilder<CommandSourceStack> builder, CommandFeature feature, Node node,
+                               String path, Supplier<Messages> messages) {
         LiteralArgumentBuilder<CommandSourceStack> own = Commands.literal(builder.getLiteral());
         feature.attach(own, path);
-        Predicate<CommandSourceStack> gate = allowed.and(own.getRequirement());
+        Predicate<CommandSourceStack> requirement = own.getRequirement();
+        Predicate<CommandSourceStack> gate = source -> node.usable(source) && requirement.test(source);
         Command<CommandSourceStack> command = own.getCommand();
         if (command != null) {
             builder.executes(context -> {
-                if (!gate.test(context.getSource())) {
-                    throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().create();
+                CommandSourceStack source = context.getSource();
+                if (gate.test(source)) {
+                    return command.run(context);
                 }
-                return command.run(context);
+                // A Brigadier error thrown here shows only its first line, "See below for error", with nothing below.
+                if (node.available.getAsBoolean() && !node.permitted.test(source)) {
+                    source.getSender().sendMessage(messages.get().get("command.no-permission"));
+                    return Command.SINGLE_SUCCESS;
+                }
+                throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().create();
             });
         }
         for (CommandNode<CommandSourceStack> argument : own.getArguments()) {
@@ -113,7 +131,7 @@ public final class CommandTree {
 
     private static void collectUsable(Node node, List<Predicate<CommandSourceStack>> into) {
         if (node.feature != null) {
-            into.add(node.usable);
+            into.add(node::usable);
         }
         for (Node child : node.children.values()) {
             collectUsable(child, into);

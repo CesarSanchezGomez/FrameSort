@@ -34,6 +34,7 @@ command:
   reload-failed: '<prefix><white>La recarga <red>falló</red>: <hover:show_text:"<newline> <gray><white><error></white> <newline> Sigue activa la configuración anterior.</gray> <newline>">mira la consola</hover>.</white>'
   reload-running: '<prefix><white>Ya hay una recarga <hover:show_text:"<newline> <gray>Vuelve a intentarlo cuando termine.</gray> <newline>"><yellow>en curso</yellow></hover>.</white>'
   players-only: '<prefix><white><red>Solo</red> para jugadores.</white>'
+  no-permission: '<prefix><white><red>No</red> tienes permiso para usar este comando.</white>'
 
 pager:
   layout:
