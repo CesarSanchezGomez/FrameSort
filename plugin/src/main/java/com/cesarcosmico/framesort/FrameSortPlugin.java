@@ -208,7 +208,7 @@ public final class FrameSortPlugin extends JavaPlugin {
                 new ReloadCommand(messages, () -> reload(settings, pads, tagSettings, messages, refresh, craftEngine),
                         this::replies, getServer().getScheduler().getMainThreadExecutor(this), getLogger(), getName()));
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
-            for (LiteralCommandNode<CommandSourceStack> root : CommandTree.build(features, commands)) {
+            for (LiteralCommandNode<CommandSourceStack> root : CommandTree.build(features, commands, messages)) {
                 event.registrar().register(root, COMMAND_DESCRIPTION);
             }
         });

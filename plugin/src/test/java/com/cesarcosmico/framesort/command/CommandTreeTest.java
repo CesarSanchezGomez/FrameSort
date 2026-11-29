@@ -1,6 +1,7 @@
 package com.cesarcosmico.framesort.command;
 
 import com.cesarcosmico.framesort.config.CommandsConfig;
+import com.cesarcosmico.framesort.text.Messages;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -12,6 +13,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -22,6 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 // never asks the sender, which lets a feature's own requirement be tested here.
 class CommandTreeTest {
 
+    // Only features with a blank permission run here, so no sender is ever told it lacks one.
+    private static final Supplier<Messages> NO_REPLIES = () -> {
+        throw new AssertionError("no reply expected");
+    };
+
     private record Feature(String id) implements CommandFeature {
         @Override
         public void attach(LiteralArgumentBuilder<CommandSourceStack> node, String path) {
@@ -29,7 +36,7 @@ class CommandTreeTest {
         }
     }
 
-    private record PlayersOnly(String id) implements CommandFeature {
+    private record Restricted(String id) implements CommandFeature {
         @Override
         public void attach(LiteralArgumentBuilder<CommandSourceStack> node, String path) {
             node.requires(source -> false).executes(context -> Command.SINGLE_SUCCESS);
@@ -57,7 +64,7 @@ class CommandTreeTest {
                 trace: {permission: 'r', usage: ['/plugin trace', '/ptrace']}
                 """);
         List<LiteralCommandNode<CommandSourceStack>> roots = CommandTree.build(
-                List.of(new Feature("help"), new Feature("tag"), new Feature("trace")), config);
+                List.of(new Feature("help"), new Feature("tag"), new Feature("trace")), config, NO_REPLIES);
 
         assertEquals(List.of("plugin", "p", "ptrace"), roots.stream().map(CommandNode::getName).toList());
         LiteralCommandNode<CommandSourceStack> plugin = roots.getFirst();
@@ -75,7 +82,7 @@ class CommandTreeTest {
                 trust: {permission: 't', usage: ['/p trust']}
                 """).onlyWhen("trust", () -> false);
         List<LiteralCommandNode<CommandSourceStack>> roots = CommandTree.build(
-                List.of(new Feature("help"), new Feature("trust")), config);
+                List.of(new Feature("help"), new Feature("trust")), config, NO_REPLIES);
 
         assertNotNull(roots.getFirst().getChild("trust"));
     }
@@ -84,7 +91,8 @@ class CommandTreeTest {
     void aFeaturesOwnRequirementGatesItsCommand() throws Exception {
         CommandsConfig config = config("open: {permission: '', usage: ['/p']}\n");
         CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
-        dispatcher.getRoot().addChild(CommandTree.build(List.of(new PlayersOnly("open")), config).getFirst());
+        dispatcher.getRoot().addChild(
+                CommandTree.build(List.of(new Restricted("open")), config, NO_REPLIES).getFirst());
 
         assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("p", null));
     }
@@ -97,7 +105,7 @@ class CommandTreeTest {
                 """);
         CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
         dispatcher.getRoot().addChild(
-                CommandTree.build(List.of(new Paged("help"), new Feature("reload")), config).getFirst());
+                CommandTree.build(List.of(new Paged("help"), new Feature("reload")), config, NO_REPLIES).getFirst());
 
         assertEquals(1, dispatcher.execute("p", null));
         assertEquals(7, dispatcher.execute("p 7", null));
@@ -111,7 +119,7 @@ class CommandTreeTest {
                 trace: {enabled: false, permission: 'r', usage: ['/p trace']}
                 """);
         List<LiteralCommandNode<CommandSourceStack>> roots = CommandTree.build(
-                List.of(new Feature("help"), new Feature("trace")), config);
+                List.of(new Feature("help"), new Feature("trace")), config, NO_REPLIES);
 
         assertEquals(1, roots.size());
         assertNull(roots.getFirst().getChild("trace"));

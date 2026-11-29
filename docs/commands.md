@@ -126,7 +126,7 @@ its own feature, so it has its own paths, permission and switch. The key is fixe
 | Key | Meaning |
 |---|---|
 | `enabled` | `false` removes the feature from every path. |
-| `permission` | Needed to see and run it. Empty means everyone. A permission FrameSort doesn't declare is granted to ops only, unless a permissions plugin gives it. |
+| `permission` | Needed to see and run it. Empty means everyone. A permission FrameSort doesn't declare is granted to ops only, unless a permissions plugin gives it. A path that starts another command you may run still shows without it, and running it says you don't have permission. |
 | `usage` | Every full path that runs it. The first word is the root command; the arguments follow the path. |
 
 Paths that start with the same words share them, so a feature can move under another root or get a command of its
